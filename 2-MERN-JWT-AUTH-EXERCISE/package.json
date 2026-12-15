@@ -1,0 +1,20 @@
+{
+  "name": "02-mern-jwt-auth-exercise",
+  "version": "1.0.0",
+  "description": "Standalone MERN exercise for JWT authentication with secure cookies",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "create-admin": "node scripts/createAdmin.js"
+  },
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^16.4.7",
+    "express": "^5.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^9.13.5"
+  }
+}
