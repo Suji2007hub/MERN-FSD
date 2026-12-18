@@ -1,32 +1,41 @@
 const User = require("../model/userSchema");
 const Request = require("../model/requestSchema");
 
-const getAllUsers = () => User.find();
 
-const getUserById = (id) => User.findById(id);
+const getAllUsers = async () => {
+  return await User.find().select("-password");
+};
 
-const getRequestsForUser = (userId) =>
-  Request.find({ user: userId })
+
+const getUserById = async (userId) => {
+  return await User.findById(userId).select("-password");
+};
+
+
+const getUserRequests = async (userId) => {
+  return await Request.find({ user: userId })
     .populate("user", "name email role")
-    .populate("reviewedBy", "name email");
+    .populate("reviewedBy", "name email")
+    .sort({ createdAt: -1 });
+};
 
-const deleteUserAndRequests = async (id) => {
-  const user = await User.findById(id);
-  if (!user) {
-    return null;
-  }
-  if (user.role === "ADMIN") {
-    return { admin: true };
-  }
 
-  const deletedRequests = await Request.deleteMany({ user: id });
-  await User.deleteOne({ _id: id });
-  return { deletedRequests: deletedRequests.deletedCount };
+const deleteUser = async (userId) => {
+  const deletedRequests = await Request.deleteMany({
+    user: userId
+  });
+
+  const deletedUser = await User.findByIdAndDelete(userId);
+
+  return {
+    deletedUser,
+    deletedRequests: deletedRequests.deletedCount
+  };
 };
 
 module.exports = {
   getAllUsers,
   getUserById,
-  getRequestsForUser,
-  deleteUserAndRequests,
+  getUserRequests,
+  deleteUser
 };

@@ -1,23 +1,69 @@
 const express = require("express");
-const {
-  create,
-  myRequests,
-  allRequests,
-  getOne,
-  edit,
-  cancel,
-  decide,
-} = require("../controller/requestController");
-const { protect, authorizeRoles } = require("../middleware/authMiddleware");
-
 const router = express.Router();
 
-router.post("/", protect, authorizeRoles("USER"), create);
-router.get("/my", protect, authorizeRoles("USER"), myRequests);
-router.get("/", protect, authorizeRoles("ADMIN"), allRequests);
-router.get("/:id", protect, getOne);
-router.patch("/:id/cancel", protect, cancel);
-router.patch("/:id/status", protect, authorizeRoles("ADMIN"), decide);
-router.patch("/:id", protect, edit);
+const {
+  protect,
+  authorizeRoles
+} = require("../middleware/authMiddleware");
+
+const {
+  createLoanRequest,
+  getMyLoanRequests,
+  getAllLoanRequests,
+  getLoanRequestById,
+  editLoanRequest,
+  cancelLoanRequest,
+  updateLoanRequestStatus
+} = require("../controller/requestController");
+
+router.post(
+  "/",
+  protect,
+  authorizeRoles("USER"),
+  createLoanRequest
+);
+
+router.get(
+  "/my",
+  protect,
+  authorizeRoles("USER"),
+  getMyLoanRequests
+);
+
+router.get(
+  "/",
+  protect,
+  authorizeRoles("ADMIN"),
+  getAllLoanRequests
+);
+
+
+router.get(
+  "/:id",
+  protect,
+  getLoanRequestById
+);
+
+
+router.patch(
+  "/:id",
+  protect,
+  editLoanRequest
+);
+
+
+router.patch(
+  "/:id/cancel",
+  protect,
+  cancelLoanRequest
+);
+
+
+router.patch(
+  "/:id/status",
+  protect,
+  authorizeRoles("ADMIN"),
+  updateLoanRequestStatus
+);
 
 module.exports = router;

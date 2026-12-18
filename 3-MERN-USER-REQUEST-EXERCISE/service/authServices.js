@@ -1,11 +1,29 @@
 const User = require("../model/userSchema");
 
-const registerUser = async ({ name, email, password, age }) => {
-  const user = new User({ name, email, password, age, role: "USER" });
-  return user.save();
+const findUserByEmail = async (email) => {
+  return await User.findOne({
+    email: email.toLowerCase().trim()
+  }).select("+password");
 };
 
-const findUserForLogin = async (email) =>
-  User.findOne({ email }).select("+password");
+const findUserById = async (userId) => {
+  return await User.findById(userId).select("-password");
+};
 
-module.exports = { registerUser, findUserForLogin };
+const createUser = async (userData) => {
+  return await User.create(userData);
+};
+
+
+const emailExists = async (email) => {
+  return await User.exists({
+    email: email.toLowerCase().trim()
+  });
+};
+
+module.exports = {
+  findUserByEmail,
+  findUserById,
+  createUser,
+  emailExists
+};

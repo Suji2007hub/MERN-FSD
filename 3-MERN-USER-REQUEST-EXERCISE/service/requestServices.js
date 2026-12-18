@@ -1,47 +1,48 @@
 const Request = require("../model/requestSchema");
 
-const populateRequestUsers = (query) =>
-  query
+
+const createRequest = async (requestData) => {
+  return await Request.create(requestData);
+};
+
+
+const getMyRequests = async (userId) => {
+  return await Request.find({ user: userId })
+    .sort({ createdAt: -1 });
+};
+
+
+const getAllRequests = async () => {
+  return await Request.find()
+    .populate("user", "name email role")
+    .populate("reviewedBy", "name email")
+    .sort({ createdAt: -1 });
+};
+
+
+const getRequestById = async (requestId) => {
+  return await Request.findById(requestId)
     .populate("user", "name email role")
     .populate("reviewedBy", "name email");
-
-const createRequest = (fields) => new Request(fields).save();
-
-const getRequestsForUser = (userId) =>
-  populateRequestUsers(Request.find({ user: userId }));
-
-const getAllRequests = () => populateRequestUsers(Request.find());
-
-const getRequestById = (id) => Request.findById(id);
-
-const updateRequest = async (request, fields) => {
-  Object.entries(fields).forEach(([key, value]) => {
-    request[key] = value;
-  });
-  return request.save();
 };
 
-const cancelRequest = async (request) => {
-  request.status = "CANCELLED";
-  return request.save();
+
+const updateRequest = async (request, updateData) => {
+  Object.assign(request, updateData);
+  return await request.save();
 };
 
-const decideRequest = async (request, { status, remarks, adminId }) => {
-  request.status = status;
-  request.reviewedBy = adminId;
-  request.reviewedAt = new Date();
-  if (remarks !== undefined) {
-    request.remarks = remarks;
-  }
-  return request.save();
+
+const deleteUserRequests = async (userId) => {
+  return await Request.deleteMany({ user: userId });
 };
+
 
 module.exports = {
   createRequest,
-  getRequestsForUser,
+  getMyRequests,
   getAllRequests,
   getRequestById,
   updateRequest,
-  cancelRequest,
-  decideRequest,
+  deleteUserRequests
 };

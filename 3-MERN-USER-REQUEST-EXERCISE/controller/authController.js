@@ -1,21 +1,42 @@
-const generateToken = require("../utils/generateToken");
-const { cookieOptions } = require("../utils/cookieOptions");
-const httpError = require("../utils/httpError");
-const { registerUser, findUserForLogin } = require("../service/authServices");
 
-const publicUser = (user) => {
-  const result = user.toObject();
-  delete result.password;
-  return result;
-};
+const User = require("../model/userSchema");
+const generateToken = require("../utils/generateToken");
 
 const register = async (req, res, next) => {
   try {
-    const user = await registerUser(req.body || {});
+    const { name, email, password, age } = req.body;
+
+    const normalizedEmail = email.toLowerCase().trim();
+
+    const existingUser = await User.findOne({
+      email: normalizedEmail
+    });
+
+    if (existingUser) {
+      return res.status(409).json({
+        success: false,
+        message: "Email already exists"
+      });
+    }
+
+    const user = await User.create({
+      name,
+      email: normalizedEmail,
+      password,
+      age,
+      role: "USER"
+    });
+
     res.status(201).json({
       success: true,
       message: "User registered successfully",
-      data: publicUser(user),
+      data: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        age: user.age,
+        role: user.role
+      }
     });
   } catch (error) {
     next(error);
@@ -25,29 +46,42 @@ const register = async (req, res, next) => {
 const login = async (req, res, next) => {
   try {
     const { email, password } = req.body || {};
-    if (
-      typeof email !== "string" ||
-      !email.trim() ||
-      typeof password !== "string" ||
-      !password
-    ) {
-      throw httpError(400, "Email and password are required");
+    if (!email || !password) {
+      return res.status(400).json({ success: false, message: "Email and password are required" });
     }
 
-    const user = await findUserForLogin(email.trim().toLowerCase());
+    const normalizedEmail = email.toLowerCase().trim();
+
+    const user = await User.findOne({
+      email: normalizedEmail
+    }).select("+password");
+
     if (!user) {
-      throw httpError(404, "User not found with this email");
+      return res.status(404).json({ success: false, message: "User not found with this email" });
     }
     if (!(await user.comparePassword(password))) {
-      throw httpError(401, "Incorrect password");
+      return res.status(401).json({ success: false, message: "Incorrect password" });
     }
 
     const token = generateToken(user._id);
-    res.cookie("token", token, cookieOptions());
+
+    res.cookie("token", token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      maxAge: 24 * 60 * 60 * 1000
+    });
+
     res.status(200).json({
       success: true,
       message: "Login successful",
-      data: publicUser(user),
+      data: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        age: user.age,
+        role: user.role
+      }
     });
   } catch (error) {
     next(error);
@@ -55,14 +89,32 @@ const login = async (req, res, next) => {
 };
 
 const logout = (req, res) => {
-  const options = cookieOptions();
-  delete options.maxAge;
-  res.clearCookie("token", options);
-  res.status(200).json({ success: true, message: "Logged out successfully" });
+  res.clearCookie("token", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict"
+  });
+
+  res.status(200).json({
+    success: true,
+    message: "Logged out successfully"
+  });
+};
+const me = async (req, res, next) => {
+  try {
+    res.status(200).json({
+      success: true,
+      message: "User fetched successfully",
+      data: req.user
+    });
+  } catch (error) {
+    next(error);
+  }
 };
 
-const me = (req, res) => {
-  res.status(200).json({ success: true, data: publicUser(req.user) });
+module.exports = {
+  register,
+  login,
+  logout,
+  me
 };
-
-module.exports = { register, login, logout, me };

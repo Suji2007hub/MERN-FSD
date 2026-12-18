@@ -1,212 +1,323 @@
 const mongoose = require("mongoose");
-const httpError = require("../utils/httpError");
+const Request = require("../model/requestSchema");
+
 const {
   createRequest,
-  getRequestsForUser,
+  getMyRequests,
   getAllRequests,
   getRequestById,
-  updateRequest,
-  cancelRequest,
-  decideRequest,
+  updateRequest
 } = require("../service/requestServices");
 
-const editableFields = new Set(["loanType", "amount", "tenureMonths", "purpose"]);
-const editableFieldsMessage =
-  "Only loanType, amount, tenureMonths and purpose can be edited";
 
-const validateRequestId = (id) => {
-  if (!mongoose.isValidObjectId(id)) {
-    throw httpError(400, "Invalid request id");
-  }
-};
-
-const requirePending = (request) => {
-  if (request.status !== "PENDING") {
-    throw httpError(
-      409,
-      `Request is already ${request.status} and cannot be changed`
-    );
-  }
-};
-
-const requireOwnerForRead = (request, userId) => {
-  if (request.user.toString() !== userId.toString()) {
-    throw httpError(
-      403,
-      "Access denied: you can only access your own requests"
-    );
-  }
-};
-
-const requireOwnerForChange = (request, user) => {
-  if (
-    user.role !== "USER" ||
-    request.user.toString() !== user._id.toString()
-  ) {
-    throw httpError(
-      403,
-      "Access denied: only the owner can edit or cancel this request"
-    );
-  }
-};
-
-const create = async (req, res, next) => {
+const createLoanRequest = async (req, res, next) => {
   try {
-    const body = req.body || {};
+    const { loanType, amount, tenureMonths, purpose } = req.body;
+
     const request = await createRequest({
       user: req.user._id,
-      loanType: body.loanType,
-      amount: body.amount,
-      tenureMonths: body.tenureMonths,
-      purpose: body.purpose,
+      loanType,
+      amount,
+      tenureMonths,
+      purpose
     });
+
     res.status(201).json({
       success: true,
       message: "Request created successfully",
-      data: request,
+      data: request
     });
   } catch (error) {
+    if (error.name === "ValidationError") {
+      return res.status(400).json({
+        success: false,
+        message: "Validation failed",
+        errors: Object.values(error.errors).map((e) => e.message)
+      });
+    }
+
     next(error);
   }
 };
 
-const myRequests = async (req, res, next) => {
+
+const getMyLoanRequests = async (req, res, next) => {
   try {
-    const requests = await getRequestsForUser(req.user._id);
+    const requests = await getMyRequests(req.user._id);
+
     res.status(200).json({
       success: true,
       message: "Requests fetched successfully",
       count: requests.length,
-      data: requests,
+      data: requests
     });
   } catch (error) {
     next(error);
   }
 };
 
-const allRequests = async (req, res, next) => {
+
+const getAllLoanRequests = async (req, res, next) => {
   try {
     const requests = await getAllRequests();
+
     res.status(200).json({
       success: true,
       message: "Requests fetched successfully",
       count: requests.length,
-      data: requests,
+      data: requests
     });
   } catch (error) {
     next(error);
   }
 };
 
-const getOne = async (req, res, next) => {
+
+const getLoanRequestById = async (req, res, next) => {
   try {
-    validateRequestId(req.params.id);
-    const request = await getRequestById(req.params.id);
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid request id"
+      });
+    }
+
+    const request = await getRequestById(id);
+
     if (!request) {
-      throw httpError(404, "Request not found");
+      return res.status(404).json({
+        success: false,
+        message: "Request not found"
+      });
     }
-    if (req.user.role !== "ADMIN") {
-      requireOwnerForRead(request, req.user._id);
+
+    if (
+      req.user.role !== "ADMIN" &&
+      !request.user._id.equals(req.user._id)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied: you can only access your own requests"
+      });
     }
-    await request.populate([
-      { path: "user", select: "name email role" },
-      { path: "reviewedBy", select: "name email" },
-    ]);
+
     res.status(200).json({
       success: true,
       message: "Request fetched successfully",
-      data: request,
+      data: request
     });
   } catch (error) {
     next(error);
   }
 };
 
-const edit = async (req, res, next) => {
+
+const editLoanRequest = async (req, res, next) => {
   try {
-    validateRequestId(req.params.id);
-    const request = await getRequestById(req.params.id);
+    const { id } = req.params;
+    const allowedFields = [
+      "loanType",
+      "amount",
+      "tenureMonths",
+      "purpose"
+    ];
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid request id"
+      });
+    }
+
+    const request = await Request.findById(id);
+
     if (!request) {
-      throw httpError(404, "Request not found");
+      return res.status(404).json({
+        success: false,
+        message: "Request not found"
+      });
     }
-    requireOwnerForChange(request, req.user);
-    requirePending(request);
 
-    const body = req.body || {};
-    const keys = Object.keys(body);
-    if (keys.some((key) => !editableFields.has(key))) {
-      throw httpError(400, editableFieldsMessage);
+    if (!request.user.equals(req.user._id)) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied: only the owner can edit or cancel this request"
+      });
     }
+
+    if (request.status !== "PENDING") {
+      return res.status(409).json({
+        success: false,
+        message: `Request is already ${request.status} and cannot be changed`
+      });
+    }
+
+    const keys = Object.keys(req.body);
+
     if (keys.length === 0) {
-      throw httpError(400, "No fields provided to update");
+      return res.status(400).json({
+        success: false,
+        message: "No fields provided to update"
+      });
     }
 
-    const fields = Object.fromEntries(keys.map((key) => [key, body[key]]));
-    const updated = await updateRequest(request, fields);
+    const invalidFields = keys.filter(
+      (key) => !allowedFields.includes(key)
+    );
+
+    if (invalidFields.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Only loanType, amount, tenureMonths and purpose can be edited"
+      });
+    }
+
+    const updatedRequest = await updateRequest(request, req.body);
+
     res.status(200).json({
       success: true,
       message: "Request updated successfully",
-      data: updated,
+      data: updatedRequest
     });
   } catch (error) {
+    if (error.name === "ValidationError") {
+      return res.status(400).json({
+        success: false,
+        message: "Validation failed",
+        errors: Object.values(error.errors).map((e) => e.message)
+      });
+    }
+
     next(error);
   }
 };
 
-const cancel = async (req, res, next) => {
-  try {
-    validateRequestId(req.params.id);
-    const request = await getRequestById(req.params.id);
-    if (!request) {
-      throw httpError(404, "Request not found");
-    }
-    requireOwnerForChange(request, req.user);
-    requirePending(request);
 
-    const cancelled = await cancelRequest(request);
+const cancelLoanRequest = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid request id"
+      });
+    }
+
+    const request = await Request.findById(id);
+
+    if (!request) {
+      return res.status(404).json({
+        success: false,
+        message: "Request not found"
+      });
+    }
+
+    if (!request.user.equals(req.user._id)) {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied: only the owner can edit or cancel this request"
+      });
+    }
+
+    if (request.status !== "PENDING") {
+      return res.status(409).json({
+        success: false,
+        message: `Request is already ${request.status} and cannot be changed`
+      });
+    }
+
+    request.status = "CANCELLED";
+    await request.save();
+
     res.status(200).json({
       success: true,
       message: "Request cancelled successfully",
-      data: cancelled,
+      data: request
     });
   } catch (error) {
     next(error);
   }
 };
 
-const decide = async (req, res, next) => {
+
+const updateLoanRequestStatus = async (req, res, next) => {
   try {
-    validateRequestId(req.params.id);
-    const request = await getRequestById(req.params.id);
+    const { id } = req.params;
+    const { status, remarks } = req.body;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid request id"
+      });
+    }
+
+    const request = await Request.findById(id);
+
     if (!request) {
-      throw httpError(404, "Request not found");
-    }
-    requirePending(request);
-
-    const { status, remarks } = req.body || {};
-    if (status !== "APPROVED" && status !== "REJECTED") {
-      throw httpError(400, "Status must be APPROVED or REJECTED");
-    }
-    if (
-      status === "REJECTED" &&
-      (typeof remarks !== "string" || !remarks.trim())
-    ) {
-      throw httpError(400, "Remarks are required when rejecting a request");
+      return res.status(404).json({
+        success: false,
+        message: "Request not found"
+      });
     }
 
-    const decided = await decideRequest(request, {
-      status,
-      remarks,
-      adminId: req.user._id,
-    });
+    if (request.status !== "PENDING") {
+      return res.status(409).json({
+        success: false,
+        message: `Request is already ${request.status} and cannot be changed`
+      });
+    }
+
+    if (!["APPROVED", "REJECTED"].includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Status must be APPROVED or REJECTED"
+      });
+    }
+
+    if (status === "REJECTED" && !remarks?.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Remarks are required when rejecting a request"
+      });
+    }
+
+    if (remarks && remarks.length > 300) {
+      return res.status(400).json({
+        success: false,
+        message: "Remarks cannot exceed 300 characters"
+      });
+    }
+
+    request.status = status;
+    request.remarks = remarks?.trim() || "";
+    request.reviewedBy = req.user._id;
+    request.reviewedAt = new Date();
+
+    await request.save();
+
     res.status(200).json({
       success: true,
-      message: `Request ${status === "APPROVED" ? "approved" : "rejected"} successfully`,
-      data: decided,
+      message:
+        status === "APPROVED"
+          ? "Request approved successfully"
+          : "Request rejected successfully",
+      data: request
     });
   } catch (error) {
     next(error);
   }
 };
 
-module.exports = { create, myRequests, allRequests, getOne, edit, cancel, decide };
+module.exports = {
+  createLoanRequest,
+  getMyLoanRequests,
+  getAllLoanRequests,
+  getLoanRequestById,
+  editLoanRequest,
+  cancelLoanRequest,
+  updateLoanRequestStatus
+};

@@ -1,56 +1,57 @@
 const jwt = require("jsonwebtoken");
 const User = require("../model/userSchema");
-const httpError = require("../utils/httpError");
+
 
 const protect = async (req, res, next) => {
-  const token = req.cookies && req.cookies.token;
-  if (!token) {
-    return next(httpError(401, "Not authorized, please login"));
-  }
-
   try {
-    if (!process.env.JWT_SECRET) {
-      throw new Error("JWT_SECRET is required");
+    const token = req.cookies?.token;
+
+    if (!token) {
+      return res.status(401).json({
+        success: false,
+        message: "Not authorized. Please login."
+      });
     }
+
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    const user = await User.findById(decoded.id);
+
+    const userId = decoded.id || decoded.userId;
+
+    const user = await User.findById(userId);
+
     if (!user) {
-      throw httpError(401, "User no longer exists");
+      return res.status(401).json({
+        success: false,
+        message: "User not found. Please login again."
+      });
     }
 
     req.user = user;
-    return next();
+
+    next();
   } catch (error) {
-    if (error.status) {
-      return next(error);
-    }
-    if (error.name === "TokenExpiredError") {
-      return next(httpError(401, "Token expired, please login again"));
-    }
-    if (error.name === "JsonWebTokenError" || error.name === "NotBeforeError") {
-      return next(httpError(401, "Invalid token"));
-    }
-    return next(error);
+    return res.status(401).json({
+      success: false,
+      message: "Invalid or expired token"
+    });
   }
 };
 
-const authorizeRoles = (...roles) => (req, res, next) => {
-  if (!req.user || !roles.includes(req.user.role)) {
-    return next(httpError(403, "Access denied: ADMIN role required"));
-  }
-  return next();
+
+const authorizeRoles = (...roles) => {
+  return (req, res, next) => {
+    if (!req.user || !roles.includes(req.user.role)) {
+      return res.status(403).json({
+        success: false,
+        message: `Access denied: ${roles.join(" or ")} role required`
+      });
+    }
+
+    next();
+  };
 };
 
-const ownProfileOrAdmin = (req, res, next) => {
-  if (
-    req.user &&
-    (req.user.role === "ADMIN" || req.user._id.toString() === req.params.id)
-  ) {
-    return next();
-  }
-  return next(
-    httpError(403, "Access denied: you can only access your own profile")
-  );
+module.exports = {
+  protect,
+  authorizeRoles
 };
-
-module.exports = { protect, authorizeRoles, ownProfileOrAdmin };
